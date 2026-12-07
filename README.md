@@ -46,7 +46,7 @@ Automated security assessment platform that identifies web application vulnerabi
 
 🐳 **Production Deployment**
 - Complete Docker containerization
-- docker-compose orchestration
+- docker compose orchestration
 - PostgreSQL persistence
 - Zero-configuration deployment
 - Scalable architecture
@@ -100,20 +100,55 @@ HTTPS Support            - Encrypted transport
 
 ## 🚀 **Quick Start**
 
-### **Prerequisites**
-- Docker & Docker Compose installed
-- Ports 3000, 5000, 8000, 5432 available
-
-### **One Command Deployment**
+### **Public deploy behind Caddy (one command)**
+Requires an existing Caddy container serving your domains (default name `stocky-caddy-1`) and a DNS A record for the new domain.
 ```bash
-git clone <repo>
-cd web-app-security-audit-platform
-docker-compose up --build
+./deploy.sh scanner.example.com
 ```
+The script:
+1. Generates a random `SECRET_KEY` and `DB_PASSWORD` in `.env`.
+2. Builds and starts the stack.
+3. Connects Caddy to the `secscanner_default` network.
+4. Appends a site block to your Caddyfile (after taking a backup).
+5. Validates the Caddyfile and reloads Caddy.
 
-**That's it.** All services (database, backend, frontend) start automatically.
+Open `https://scanner.example.com`. It redirects to the dashboard at `/security-scanner/`.
 
-Open: **http://localhost:3000**
+### **Local only**
+```bash
+printf "SECRET_KEY=%s\nDB_PASSWORD=%s\n" "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" > .env
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+```
+Open **http://localhost:3000/security-scanner/**
+
+### **Layout**
+```
+Caddy (TLS) ──> frontend nginx :3000 ──┬─> /security-scanner/       React dashboard
+                                       └─> /security-scanner/api/ ─> backend :8000 ──> Postgres
+                                                                       (internal network only)
+```
+No container publishes a port to the host.
+
+---
+
+## ⚖️ **Responsible Use & Scan Safety**
+
+A public scanner can be turned against sites you don't own, or against your own server. This deployment prevents both:
+
+| Control | What it does |
+|---|---|
+| **Target allowlist** (`SCAN_ALLOWLIST`) | Only listed hosts can be scanned. Default: Acunetix's intentionally vulnerable test sites (`testphp.vulnweb.com`, `testhtml5.vulnweb.com`, `testasp.vulnweb.com`, `testaspnet.vulnweb.com`). |
+| **SSRF guard** | Every hostname must resolve to a public IP. Raw IPs, localhost, private ranges, Docker networks and cloud metadata (`169.254.169.254`) are refused. The check runs again on **every redirect hop**. |
+| **Port / scheme limits** | `http`/`https` only, ports 80/443 (`SCAN_ALLOWED_PORTS`). |
+| **Abuse limits** | 1 running scan per user, `MAX_SCANS_PER_USER_PER_HOUR` (5), `MAX_CONCURRENT_SCANS` (3), and 10 login/register attempts per minute per IP. |
+| **Response caps** | At most 2 MB is read per response, with short timeouts. |
+
+To scan your own sites, add them to `.env` and restart:
+```bash
+SCAN_ALLOWLIST=testphp.vulnweb.com,testhtml5.vulnweb.com,*.yourdomain.com
+docker compose up -d
+```
+**Only scan systems you own or have written permission to test.** Unauthorized scanning is illegal in many countries and can get your server's IP reported or your hosting account suspended.
 
 ---
 
@@ -138,7 +173,7 @@ Open: **http://localhost:3000**
 └──────────────┬──────────────────────────┘
                │ SQL
 ┌──────────────▼──────────────────────────┐
-│   PostgreSQL Database (Port 5432)       │
+│   PostgreSQL Database (internal only)   │
 │ - User Management                       │
 │ - Scan Records                          │
 │ - Finding Storage                       │
@@ -265,23 +300,23 @@ Finding(id, scan_id, type, severity, cvss_score, endpoint, payload, remediation)
 ### **Services**
 ```yaml
 db:        PostgreSQL 15 (persistent data)
-backend:   FastAPI server (async processing)
-frontend:  React app (served with Nginx)
+backend:   FastAPI server (scans run in a worker thread)
+frontend:  React app + API routing (Nginx)
 ```
 
 ### **Commands**
 ```bash
 # Start all services
-docker-compose up --build
+docker compose up --build
 
 # Stop all services
-docker-compose down
+docker compose down
 
 # View logs
-docker-compose logs -f
+docker compose logs -f
 
 # Stop specific service
-docker-compose stop backend
+docker compose stop backend
 ```
 
 ### **Production Deployment**
@@ -389,7 +424,9 @@ web-app-security-audit-platform/
 
 - [x] Docker containerization
 - [x] Environment variables configuration
-- [x] CORS properly enabled
+- [x] Same-origin API (no CORS needed)
+- [x] Target allowlist + SSRF protection
+- [x] Rate limiting and scan quotas
 - [x] JWT authentication
 - [x] Password hashing (bcrypt)
 - [x] Input validation
@@ -413,20 +450,20 @@ Result: ✅ SQL Injection detected
          ✅ HTTP detected
 ```
 
-### **Test Case 2: Secure Site**
+### **Test Case 2: Blocked Target**
 ```
-URL: https://www.google.com
-Expected: 0-2 findings
-Result: ✅ No critical findings
-         ✅ Minimal medium findings
+URL: https://www.google.com   (not on the allowlist)
+Result: ✅ 403 "not on this demo's list of scannable sites"
+URL: http://169.254.169.254/  (cloud metadata)
+Result: ✅ 403 "Scanning raw IP addresses is not allowed"
 ```
 
 ### **Test Case 3: Invalid Input**
 ```
 Email: "abc"
 Password: "123"
-Result: ✅ Validation error shown
-         ✅ No request sent
+Result: ✅ Validation error shown in the UI
+         ✅ Backend rejects it too (400)
 ```
 
 ---

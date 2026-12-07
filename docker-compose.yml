@@ -1,61 +1,72 @@
-version: '3.8'
+# Web App Security Audit Platform
+# No ports are published. Caddy proxies the domain to scanner-frontend:3000 over the
+# "secscanner_default" network; the frontend's nginx routes /security-scanner/api/ to the
+# backend. Postgres sits on an internal-only network that only the backend can reach.
+# Deploy: ./deploy.sh <domain>     Local: see docker-compose.local.yml
+name: secscanner
+
 services:
   db:
-    image: postgres:15
-    container_name: security_db
+    image: postgres:15-alpine
+    container_name: scanner-db
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
+      POSTGRES_USER: scanner
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in .env (deploy.sh creates it)}"
       POSTGRES_DB: security_scanner
-    ports:
-      - "32790:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
-      - security-network
+      - db
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U scanner -d security_scanner"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: security_backend
+    build: ./backend
+    container_name: scanner-backend
+    restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://postgres:password@db:5432/security_scanner
-      SECRET_KEY: 9a7f3e5b2d1c8f4a6e9d2c5a1f8b3e7d0a4c6f2e5b8d1a3c7f4e6b9d2a5c8f
-      DEBUG: "True"
-    ports:
-      - "32775:8000"
+      DATABASE_URL: "postgresql://scanner:${DB_PASSWORD}@db:5432/security_scanner"
+      SECRET_KEY: "${SECRET_KEY:?Set SECRET_KEY in .env (deploy.sh creates it)}"
+      # Hosts that may be scanned (comma-separated, "*.example.com" allowed)
+      SCAN_ALLOWLIST: "${SCAN_ALLOWLIST:-testphp.vulnweb.com,testhtml5.vulnweb.com,testasp.vulnweb.com,testaspnet.vulnweb.com}"
+      MAX_SCANS_PER_USER_PER_HOUR: "${MAX_SCANS_PER_USER_PER_HOUR:-5}"
+      MAX_CONCURRENT_SCANS: "${MAX_CONCURRENT_SCANS:-3}"
     depends_on:
       db:
         condition: service_healthy
     networks:
-      - security-network
-    command: python main.py
+      - default   # outbound internet (scan targets) + reachable by the frontend
+      - db        # Postgres
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    pids_limit: 128
 
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
       args:
-        - PUBLIC_URL=/security-scanner
-    container_name: security_frontend
-    environment:
-      - REACT_APP_API_URL=/security-scanner/api
-    ports:
-      - "32776:3000"
+        PUBLIC_URL: /security-scanner
+    container_name: scanner-frontend
+    restart: unless-stopped
     depends_on:
       - backend
     networks:
-      - security-network
+      - default
+
+networks:
+  default:
+  db:
+    internal: true   # no internet, not reachable from Caddy
 
 volumes:
   postgres_data:
-
-networks:
-  security-network:
-    driver: bridge

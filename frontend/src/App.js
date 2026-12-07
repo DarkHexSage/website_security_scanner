@@ -365,8 +365,11 @@ function App() {
               <p style={styles.testUrlsTitle}>Test URLs</p>
               <div style={styles.testUrlsList}>
                 <code style={styles.testUrl}>http://testphp.vulnweb.com/</code>
-                <code style={styles.testUrl}>https://www.google.com</code>
-                <code style={styles.testUrl}>https://www.wikipedia.org</code>
+                <code style={styles.testUrl}>http://testhtml5.vulnweb.com/</code>
+                <code style={styles.testUrl}>http://testasp.vulnweb.com/</code>
+                <small style={{ opacity: 0.7, display: 'block', marginTop: 8 }}>
+                  This demo only scans intentionally vulnerable test sites. Only scan systems you own or are authorized to test.
+                </small>
               </div>
             </div>
           </div>

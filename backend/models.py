@@ -1,5 +1,5 @@
 # models.py
-from sqlalchemy import Column, String, Integer, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy import Column, String, Integer, Float, DateTime, ForeignKey, Text, Boolean
 from sqlalchemy.orm import relationship
 from database import Base
 from datetime import datetime
@@ -37,7 +37,7 @@ class Finding(Base):
     severity = Column(String)  # CRITICAL, HIGH, MEDIUM, LOW
     endpoint = Column(String, nullable=True)
     payload = Column(Text, nullable=True)
-    cvss_score = Column(Integer)
+    cvss_score = Column(Float)
     remediation = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
     scan = relationship("Scan", back_populates="findings")

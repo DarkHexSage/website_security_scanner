@@ -1,15 +1,21 @@
 FROM node:18-alpine AS builder
 WORKDIR /app
 
-ARG PUBLIC_URL=/
 COPY package*.json ./
-RUN npm install
-COPY . .
-RUN PUBLIC_URL=$PUBLIC_URL npm run build
+RUN npm ci
 
-FROM node:18-alpine
-WORKDIR /app
-RUN npm install -g serve
-COPY --from=builder /app/build ./build
+COPY public ./public
+COPY src ./src
+
+# CRA reads these at build time
+ARG PUBLIC_URL=/security-scanner
+ENV PUBLIC_URL=$PUBLIC_URL
+ENV REACT_APP_API_URL=$PUBLIC_URL/api
+RUN npm run build
+
+
+FROM nginx:alpine
+COPY --from=builder /app/build /usr/share/nginx/html/security-scanner
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 3000
-CMD ["serve", "-s", "build", "-l", "3000"]
+CMD ["nginx", "-g", "daemon off;"]
